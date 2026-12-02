@@ -123,3 +123,42 @@ def get_bridge_statuses():
         for row in rows
     ]
 
+
+def get_bridge_history(bridge_id=None, limit=100):
+    with get_connection() as connection:
+        with connection.cursor() as cursor:
+            if bridge_id:
+                cursor.execute(
+                    """
+                    SELECT id, bridge_id, name, status, status_text, recorded_at
+                    FROM bridge_status_history
+                    WHERE bridge_id = %s
+                    ORDER BY recorded_at DESC
+                    LIMIT %s
+                    """,
+                    (bridge_id, limit),
+                )
+            else:
+                cursor.execute(
+                    """
+                    SELECT id, bridge_id, name, status, status_text, recorded_at
+                    FROM bridge_status_history
+                    ORDER BY recorded_at DESC
+                    LIMIT %s
+                    """,
+                    (limit,),
+                )
+
+            rows = cursor.fetchall()
+
+    return [
+        {
+            "id": row[0],
+            "bridge_id": row[1],
+            "name": row[2],
+            "status": row[3],
+            "status_text": row[4],
+            "recorded_at": row[5].isoformat(),
+        }
+        for row in rows
+    ]
