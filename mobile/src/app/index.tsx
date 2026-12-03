@@ -1,7 +1,43 @@
 import { useEffect, useState } from 'react';
-import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import BridgeCard from '../components/BridgeCard';
 import type { Bridge, BridgeApiResponse } from '../types/bridge';
+import { FlatList, Platform, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import Constants from 'expo-constants';
+import * as Notifications from 'expo-notifications';
+async function registerForPushNotificationsAsync(): Promise<string> {
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync('default', {
+      name: 'BridgeWatch',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 250, 250, 250],
+    });
+  }
+
+  let { status } = await Notifications.getPermissionsAsync();
+
+  if (status !== 'granted') {
+    const permission = await Notifications.requestPermissionsAsync();
+    status = permission.status;
+  }
+
+  if (status !== 'granted') {
+    throw new Error('Notification permission was not granted.');
+  }
+
+  const projectId =
+    Constants.easConfig?.projectId ??
+    Constants.expoConfig?.extra?.eas?.projectId;
+
+  if (!projectId) {
+    throw new Error('EAS project ID not found.');
+  }
+
+  const token = await Notifications.getExpoPushTokenAsync({
+    projectId,
+  });
+
+  return token.data;
+}
 export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [bridges, setBridges] = useState<Bridge[]>([]);
@@ -41,6 +77,34 @@ const onRefresh = () => {
   setRefreshing(true);
   fetchBridges();
 };
+useEffect(() => {
+  registerForPushNotificationsAsync()
+    .then(async (token) => {
+      console.log('Expo Push Token:', token);
+
+      const response = await fetch(
+        'https://wellandcanalbridgestatusapp-api.onrender.com/devices/register',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            expo_push_token: token,
+          }),
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error('Failed to register device with backend.');
+      }
+
+      console.log('Device registered with backend!');
+    })
+    .catch((error) => {
+      console.error('Push notification registration failed:', error);
+    });
+}, []);
   useEffect(() => {
     fetchBridges();
   }, []);

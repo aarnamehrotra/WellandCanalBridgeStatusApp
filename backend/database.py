@@ -36,6 +36,44 @@ def initialize_database():
                 )
             """)
 
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS push_devices (
+                    id BIGSERIAL PRIMARY KEY,
+                    expo_push_token TEXT NOT NULL UNIQUE,
+                    platform TEXT NOT NULL DEFAULT 'android',
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS notification_schedules (
+                    id BIGSERIAL PRIMARY KEY,
+                    device_id BIGINT NOT NULL
+                        REFERENCES push_devices(id) ON DELETE CASCADE,
+                    notification_time TIME NOT NULL,
+                    timezone TEXT NOT NULL DEFAULT 'America/Toronto',
+                    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS notification_schedule_bridges (
+                    schedule_id BIGINT NOT NULL
+                        REFERENCES notification_schedules(id) ON DELETE CASCADE,
+                    bridge_id TEXT NOT NULL CHECK (
+                        bridge_id IN (
+                            'lakeshore',
+                            'carlton',
+                            'queenston',
+                            'glendale',
+                            'highway-20'
+                        )
+                    ),
+                    PRIMARY KEY (schedule_id, bridge_id)
+                )
+            """)
 
 def save_bridge_statuses(bridges):
     with get_connection() as connection:
@@ -162,3 +200,26 @@ def get_bridge_history(bridge_id=None, limit=100):
         }
         for row in rows
     ]
+def register_push_device(expo_push_token, platform="android"):
+    with get_connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                INSERT INTO push_devices (
+                    expo_push_token,
+                    platform,
+                    updated_at
+                )
+                VALUES (%s, %s, NOW())
+                ON CONFLICT (expo_push_token)
+                DO UPDATE SET
+                    updated_at = NOW(),
+                    platform = EXCLUDED.platform
+                RETURNING id
+                """,
+                (expo_push_token, platform),
+            )
+
+            row = cursor.fetchone()
+
+    return row[0]
